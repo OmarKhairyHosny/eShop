@@ -1,6 +1,7 @@
 ﻿using Aspire.Hosting;
 using Aspire.Hosting.ApplicationModel;
 using Aspire.Hosting.Dotnet;
+using eShop.Ordering.API.Infrastructure.Services;
 using eShop.Tests.Shared;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Hosting;
@@ -9,6 +10,8 @@ namespace eShop.Ordering.FunctionalTests;
 
 public sealed class OrderingApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
 {
+    internal const string CallerProbePath = "/_test/caller";
+
     private readonly IHost _app;
 
     public IResourceBuilder<PostgresServerResource> Postgres { get; private set; }
@@ -71,8 +74,23 @@ public sealed class OrderingApiFixture : WebApplicationFactory<Program>, IAsyncL
             return builder =>
             {
                 builder.UseMiddleware<AutoAuthorizeMiddleware>();
+                builder.Map(CallerProbePath, probe => probe.Run(DescribeCaller));
                 next(builder);
             };
         }
+
+        // Reports the Caller exactly as Ordering.API will see it: `sub` through
+        // IIdentityService, and the role through the same check RequireRole uses.
+        private static Task DescribeCaller(HttpContext context)
+        {
+            var identityService = context.RequestServices.GetRequiredService<IIdentityService>();
+
+            return context.Response.WriteAsJsonAsync(new CallerProbeResult(
+                identityService.GetUserIdentity(),
+                identityService.GetUserName(),
+                context.User.IsInRole(TestCaller.AdministratorRole)));
+        }
     }
 }
+
+public sealed record CallerProbeResult(string Sub, string Name, bool IsAdministrator);

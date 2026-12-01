@@ -1,4 +1,5 @@
 ﻿using System.Net;
+using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using Asp.Versioning;
@@ -189,6 +190,64 @@ public sealed class OrderingApiTests : IClassFixture<OrderingApiFixture>
         Assert.Equal(payload.Items.Count(), responseData.OrderItems.Count());
         Assert.Equal(payload.Items.Sum(o => o.Quantity * o.UnitPrice), responseData.Total);
         AssertThatOrderItemsAreTheSameAsRequestPayloadItems(payload, responseData);
+    }
+
+    [Fact]
+    public async Task RequestWithNothingSpecifiedRunsAsDefaultCallerWithNoRole()
+    {
+        var caller = await ProbeCallerAsync(NewCallerProbe());
+
+        Assert.Equal(AutoAuthorizeMiddleware.IDENTITY_ID, caller.Sub);
+        Assert.Equal(AutoAuthorizeMiddleware.IDENTITY_ID, caller.Name);
+        Assert.False(caller.IsAdministrator);
+    }
+
+    [Fact]
+    public async Task RequestCanRunAsSecondCaller()
+    {
+        var caller = await ProbeCallerAsync(NewCallerProbe().AsSecondCaller());
+
+        Assert.Equal(TestCaller.SecondCallerId, caller.Sub);
+        Assert.Equal(TestCaller.SecondCallerId, caller.Name);
+        Assert.False(caller.IsAdministrator);
+    }
+
+    [Fact]
+    public async Task RequestCanRunAsCallerWithAdministratorRole()
+    {
+        var caller = await ProbeCallerAsync(NewCallerProbe().AsAdministrator());
+
+        Assert.Equal(AutoAuthorizeMiddleware.IDENTITY_ID, caller.Sub);
+        Assert.True(caller.IsAdministrator);
+    }
+
+    [Fact]
+    public async Task RequestCanRunAsSecondCallerWithAdministratorRole()
+    {
+        var caller = await ProbeCallerAsync(NewCallerProbe().AsSecondCaller().AsAdministrator());
+
+        Assert.Equal(TestCaller.SecondCallerId, caller.Sub);
+        Assert.True(caller.IsAdministrator);
+    }
+
+    [Fact]
+    public async Task CallerChosenForOneRequestDoesNotLeakIntoTheNext()
+    {
+        await ProbeCallerAsync(NewCallerProbe().AsSecondCaller().AsAdministrator());
+
+        var caller = await ProbeCallerAsync(NewCallerProbe());
+
+        Assert.Equal(AutoAuthorizeMiddleware.IDENTITY_ID, caller.Sub);
+        Assert.False(caller.IsAdministrator);
+    }
+
+    private static HttpRequestMessage NewCallerProbe() => new(HttpMethod.Get, OrderingApiFixture.CallerProbePath);
+
+    private async Task<CallerProbeResult> ProbeCallerAsync(HttpRequestMessage request)
+    {
+        var response = await _httpClient.SendAsync(request, TestContext.Current.CancellationToken);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<CallerProbeResult>(TestContext.Current.CancellationToken);
     }
 
     private CreateOrderDraftCommand FakeOrderDraftCommand()
