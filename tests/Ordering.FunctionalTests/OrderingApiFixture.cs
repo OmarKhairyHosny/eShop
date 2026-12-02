@@ -1,6 +1,8 @@
 ﻿using Aspire.Hosting;
 using Aspire.Hosting.ApplicationModel;
 using Aspire.Hosting.Dotnet;
+using eShop.EventBus.Events;
+using eShop.Ordering.API.Application.IntegrationEvents;
 using eShop.Ordering.API.Infrastructure.Services;
 using eShop.Tests.Shared;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -43,6 +45,9 @@ public sealed class OrderingApiFixture : WebApplicationFactory<Program>, IAsyncL
         builder.ConfigureServices(services =>
         {
             services.AddSingleton<IStartupFilter>(new AutoAuthorizeStartupFilter());
+
+            services.AddTransient<OrderingIntegrationEventService>();
+            services.AddTransient<IOrderingIntegrationEventService, OutboxOnlyIntegrationEventService>();
         });
         return base.CreateHost(builder);
     }
@@ -65,6 +70,19 @@ public sealed class OrderingApiFixture : WebApplicationFactory<Program>, IAsyncL
     {
         await _app.StartAsync();
         _postgresConnectionString = await Postgres.Resource.GetConnectionStringAsync();
+    }
+
+    /// <summary>
+    /// Saves integration events to the outbox but never publishes them. The functional tests run
+    /// without an event bus, and publishing fails under the test host anyway: IntegrationEventLogService
+    /// resolves event types from the entry assembly, which here is the test runner, so any command
+    /// that raises an integration event would answer 500 after its transaction had committed.
+    /// </summary>
+    private sealed class OutboxOnlyIntegrationEventService(OrderingIntegrationEventService inner) : IOrderingIntegrationEventService
+    {
+        public Task AddAndSaveEventAsync(IntegrationEvent evt) => inner.AddAndSaveEventAsync(evt);
+
+        public Task PublishEventsThroughEventBusAsync(Guid transactionId) => Task.CompletedTask;
     }
 
     private class AutoAuthorizeStartupFilter : IStartupFilter

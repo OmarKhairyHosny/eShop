@@ -52,7 +52,7 @@ public sealed class OrderingApiTests : IClassFixture<OrderingApiFixture>
     }
 
     [Fact]
-    public async Task CancelNonExistentOrderFails()
+    public async Task CancelNonExistentOrderReturnsNotFound()
     {
         // Act
         var content = new StringContent(BuildOrder(), UTF8Encoding.UTF8, "application/json")
@@ -63,7 +63,102 @@ public sealed class OrderingApiTests : IClassFixture<OrderingApiFixture>
         var s = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
 
         // Assert
-        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task OrderOwnerCancelsTheirSubmittedOrder()
+    {
+        var orderNumber = await PlaceOrderAsDefaultCallerAsync();
+
+        var response = await _httpClient.SendAsync(CancelRequest(orderNumber, Guid.NewGuid()), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("Cancelled", await GetOrderStatusAsDefaultCallerAsync(orderNumber));
+    }
+
+    [Fact]
+    public async Task SecondCallerCannotCancelAnotherBuyersOrder()
+    {
+        var orderNumber = await PlaceOrderAsDefaultCallerAsync();
+        var requestId = Guid.NewGuid();
+
+        var denied = await _httpClient.SendAsync(CancelRequest(orderNumber, requestId).AsSecondCaller(), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+        Assert.Equal("Submitted", await GetOrderStatusAsDefaultCallerAsync(orderNumber));
+
+        // A denied cancel must not be recorded as a handled request: replaying it is still denied.
+        var replayed = await _httpClient.SendAsync(CancelRequest(orderNumber, requestId).AsSecondCaller(), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.NotFound, replayed.StatusCode);
+        Assert.Equal("Submitted", await GetOrderStatusAsDefaultCallerAsync(orderNumber));
+    }
+
+    [Fact]
+    public async Task DeniedCancelIsIndistinguishableFromCancellingAMissingOrder()
+    {
+        var orderNumber = await PlaceOrderAsDefaultCallerAsync();
+
+        var denied = await _httpClient.SendAsync(CancelRequest(orderNumber, Guid.NewGuid()).AsSecondCaller(), TestContext.Current.CancellationToken);
+        var missing = await _httpClient.SendAsync(CancelRequest(int.MaxValue, Guid.NewGuid()).AsSecondCaller(), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+        Assert.Equal(missing.StatusCode, denied.StatusCode);
+        Assert.Equal(
+            await missing.Content.ReadAsStringAsync(TestContext.Current.CancellationToken),
+            await denied.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+    }
+
+    private static HttpRequestMessage CancelRequest(int orderNumber, Guid requestId)
+        => new(HttpMethod.Put, "api/orders/cancel")
+        {
+            Content = new StringContent(JsonSerializer.Serialize(new { OrderNumber = orderNumber }), UTF8Encoding.UTF8, "application/json")
+            {
+                Headers = { { "x-requestid", requestId.ToString() } }
+            }
+        };
+
+    /// <summary>Places an Order whose owner is the default Caller and returns its number.</summary>
+    private async Task<int> PlaceOrderAsDefaultCallerAsync()
+    {
+        var before = (await GetOrdersAsDefaultCallerAsync()).Select(o => o.OrderNumber).ToHashSet();
+
+        var item = new BasketItem
+        {
+            Id = "1",
+            ProductId = 12,
+            ProductName = "Test",
+            UnitPrice = 10,
+            OldUnitPrice = 9,
+            Quantity = 1,
+            PictureUrl = null
+        };
+        var orderRequest = new CreateOrderRequest(AutoAuthorizeMiddleware.IDENTITY_ID, "TestUser", "City", "Street", "State", "Country", "12345", "pm_test_123", null, new List<BasketItem> { item });
+        var content = new StringContent(JsonSerializer.Serialize(orderRequest), UTF8Encoding.UTF8, "application/json")
+        {
+            Headers = { { "x-requestid", Guid.NewGuid().ToString() } }
+        };
+        var response = await _httpClient.PostAsync("api/orders", content, TestContext.Current.CancellationToken);
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+
+        var placed = Assert.Single(await GetOrdersAsDefaultCallerAsync(), o => !before.Contains(o.OrderNumber));
+        Assert.Equal("Submitted", placed.Status);
+        return placed.OrderNumber;
+    }
+
+    private async Task<List<OrderSummary>> GetOrdersAsDefaultCallerAsync()
+        => await _httpClient.GetFromJsonAsync<List<OrderSummary>>("api/orders", TestContext.Current.CancellationToken);
+
+    private async Task<string> GetOrderStatusAsDefaultCallerAsync(int orderNumber)
+        => (await GetOrdersAsDefaultCallerAsync()).Single(o => o.OrderNumber == orderNumber).Status;
+
+    [Fact]
+    public async Task CancelWithEmptyGuidStillFailsBeforeTheOwnerLookup()
+    {
+        var response = await _httpClient.SendAsync(CancelRequest(int.MaxValue, Guid.Empty), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
     [Fact]

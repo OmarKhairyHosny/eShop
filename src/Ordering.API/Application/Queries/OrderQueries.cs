@@ -46,6 +46,16 @@ public class OrderQueries(OrderingContext context)
                 Total =(double) o.OrderItems.Sum(oi => oi.UnitPrice* oi.Units)
             })
             .ToListAsync();
-    } 
-    
+    }
+
+    public async Task<bool> IsOrderOwnerAsync(int orderId, string callerIdentity)
+    {
+        if (string.IsNullOrEmpty(callerIdentity))
+        {
+            return false;
+        }
+
+        return await context.Orders
+            .AnyAsync(o => o.Id == orderId && o.Buyer.IdentityGuid == callerIdentity);
+    }
 }

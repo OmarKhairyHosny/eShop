@@ -9,7 +9,8 @@ public class OrderPaymentFailedIntegrationEventHandler(
     {
         logger.LogInformation("Handling integration event: {IntegrationEventId} - ({@IntegrationEvent})", @event.Id, @event);
 
-        var command = new CancelOrderCommand(@event.OrderId);
+        // Not CancelOrderCommand: that one is restricted to the Order owner, and here there is no Caller.
+        var command = new CancelOrderForFailedPaymentCommand(@event.OrderId);
 
         logger.LogInformation(
             "Sending command: {CommandName} - {IdProperty}: {CommandId} ({@Command})",

@@ -25,6 +25,7 @@ public class OrdersWebApiTest
     public async Task Cancel_order_with_requestId_success()
     {
         // Arrange
+        GivenCallerIsOrderOwner(orderNumber: 1);
         _mediatorMock.Send(Arg.Any<IdentifiedCommand<CancelOrderCommand, bool>>(), default)
             .Returns(Task.FromResult(true));
 
@@ -141,6 +142,7 @@ public class OrdersWebApiTest
     [TestMethod]
     public async Task Cancel_order_returns_problem_when_command_fails()
     {
+        GivenCallerIsOrderOwner(orderNumber: 1);
         _mediatorMock.Send(Arg.Any<IdentifiedCommand<CancelOrderCommand, bool>>(), default)
             .Returns(Task.FromResult(false));
         var services = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _loggerMock);
@@ -162,5 +164,39 @@ public class OrdersWebApiTest
 
         var problem = Assert.IsInstanceOfType<ProblemHttpResult>(result.Result);
         Assert.AreEqual(500, problem.StatusCode);
+    }
+
+    [TestMethod]
+    public async Task Cancel_order_returns_not_found_and_sends_no_command_when_caller_is_not_the_order_owner()
+    {
+        _identityServiceMock.GetUserIdentity().Returns(CallerSub);
+        _orderQueriesMock.IsOrderOwnerAsync(1, CallerSub).Returns(Task.FromResult(false));
+        var services = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _loggerMock);
+
+        var result = await OrdersApi.CancelOrderAsync(Guid.NewGuid(), new CancelOrderCommand(1), services);
+
+        Assert.IsInstanceOfType<NotFound>(result.Result);
+        Assert.IsEmpty(_mediatorMock.ReceivedCalls());
+    }
+
+    [TestMethod]
+    public async Task Cancel_order_owner_lookup_is_scoped_to_the_requested_order()
+    {
+        GivenCallerIsOrderOwner(orderNumber: 1);
+        var services = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _loggerMock);
+
+        // The Caller owns Order 1, not Order 2.
+        var result = await OrdersApi.CancelOrderAsync(Guid.NewGuid(), new CancelOrderCommand(2), services);
+
+        Assert.IsInstanceOfType<NotFound>(result.Result);
+        Assert.IsEmpty(_mediatorMock.ReceivedCalls());
+    }
+
+    private const string CallerSub = "caller-sub";
+
+    private void GivenCallerIsOrderOwner(int orderNumber)
+    {
+        _identityServiceMock.GetUserIdentity().Returns(CallerSub);
+        _orderQueriesMock.IsOrderOwnerAsync(orderNumber, CallerSub).Returns(Task.FromResult(true));
     }
 }

@@ -4,15 +4,23 @@
 public class CancelOrderCommandHandler : IRequestHandler<CancelOrderCommand, bool>
 {
     private readonly IOrderRepository _orderRepository;
+    private readonly IBuyerRepository _buyerRepository;
+    private readonly IIdentityService _identityService;
 
-    public CancelOrderCommandHandler(IOrderRepository orderRepository)
+    public CancelOrderCommandHandler(
+        IOrderRepository orderRepository,
+        IBuyerRepository buyerRepository,
+        IIdentityService identityService)
     {
         _orderRepository = orderRepository;
+        _buyerRepository = buyerRepository;
+        _identityService = identityService;
     }
 
     /// <summary>
-    /// Handler which processes the command when
-    /// customer executes cancel order from app
+    /// Handler which processes the command when the Caller cancels an Order from the app.
+    /// Only the Order owner may cancel: the command is refused, and nothing is saved, when the
+    /// Caller is not the Order owner, when the Order has no Buyer, or when there is no Caller.
     /// </summary>
     /// <param name="command"></param>
     /// <returns></returns>
@@ -20,6 +28,18 @@ public class CancelOrderCommandHandler : IRequestHandler<CancelOrderCommand, boo
     {
         var orderToUpdate = await _orderRepository.GetAsync(command.OrderNumber);
         if (orderToUpdate == null)
+        {
+            return false;
+        }
+
+        var callerIdentity = _identityService.GetUserIdentity();
+        if (string.IsNullOrEmpty(callerIdentity) || orderToUpdate.BuyerId is not int orderOwnerId)
+        {
+            return false;
+        }
+
+        var orderOwner = await _buyerRepository.FindByIdAsync(orderOwnerId);
+        if (orderOwner is null || orderOwner.IdentityGuid != callerIdentity)
         {
             return false;
         }

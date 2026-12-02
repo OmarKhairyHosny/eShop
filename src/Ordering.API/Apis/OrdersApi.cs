@@ -17,7 +17,7 @@ public static class OrdersApi
         return api;
     }
 
-    public static async Task<Results<Ok, BadRequest<string>, ProblemHttpResult>> CancelOrderAsync(
+    public static async Task<Results<Ok, BadRequest<string>, NotFound, ProblemHttpResult>> CancelOrderAsync(
         [FromHeader(Name = "x-requestid")] Guid requestId,
         CancelOrderCommand command,
         [AsParameters] OrderServices services)
@@ -25,6 +25,15 @@ public static class OrdersApi
         if (requestId == Guid.Empty)
         {
             return TypedResults.BadRequest("Empty GUID is not valid for request ID");
+        }
+
+        // Only the Order owner may cancel. This runs before the command is dispatched so a denied
+        // cancel never reaches the idempotency table, where a replay would be answered with 200.
+        // A missing Order and another Buyer's Order are deliberately indistinguishable.
+        var callerIdentity = services.IdentityService.GetUserIdentity();
+        if (!await services.Queries.IsOrderOwnerAsync(command.OrderNumber, callerIdentity))
+        {
+            return TypedResults.NotFound();
         }
 
         var requestCancelOrder = new IdentifiedCommand<CancelOrderCommand, bool>(command, requestId);
