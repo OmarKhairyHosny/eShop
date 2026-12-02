@@ -8,12 +8,13 @@ public class OrderQueries(OrderingContext context)
         // A missing identity must never reach the predicate: compared with null it would
         // match an Order that has no Buyer.
         if (string.IsNullOrEmpty(callerIdentity))
+        {
             throw new KeyNotFoundException();
+        }
 
         var order = await context.Orders
             .Include(o => o.OrderItems)
             .FirstOrDefaultAsync(o => o.Id == id && o.Buyer.IdentityGuid == callerIdentity);
-
 
         if (order is null)
             throw new KeyNotFoundException();

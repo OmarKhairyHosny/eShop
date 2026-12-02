@@ -34,7 +34,7 @@ public static class OrdersApi
         var callerIdentity = services.IdentityService.GetUserIdentity();
         if (!await services.Queries.IsOrderOwnerAsync(command.OrderNumber, callerIdentity))
         {
-            LogCancelDenied(services.Logger,callerIdentity, command.OrderNumber);
+            OrderingApiTrace.LogCancelOrderDenied(services.Logger, callerIdentity, command.OrderNumber);
             return TypedResults.NotFound();
         }
 
@@ -93,7 +93,7 @@ public static class OrdersApi
         var callerIdentity = services.IdentityService.GetUserIdentity();
         if (string.IsNullOrEmpty(callerIdentity))
         {
-            LogGetDenied(services.Logger,callerIdentity, orderId);
+            OrderingApiTrace.LogGetOrderDenied(services.Logger, callerIdentity, orderId);
             return TypedResults.NotFound();
         }
 
@@ -105,7 +105,7 @@ public static class OrdersApi
         catch (KeyNotFoundException)
         {
             // The owner-scoped lookup found nothing: the denial worth signalling.
-            LogGetDenied(services.Logger,callerIdentity, orderId);
+            OrderingApiTrace.LogGetOrderDenied(services.Logger, callerIdentity, orderId);
             return TypedResults.NotFound();
         }
         catch
@@ -113,25 +113,6 @@ public static class OrdersApi
             // Any other failure keeps its pre-existing 404, but is not a denial and is not logged as one.
             return TypedResults.NotFound();
         }
-    }
-
-    // Security signal: the owner-scoped lookup found no Order owned by the Caller, so the Caller
-    // asked for an Order that is missing or is not theirs. Only the Caller's sub and the Order ID
-    // are logged: never Order contents or the address.
-    private static void LogCancelDenied(ILogger logger, string callerIdentity, int orderId)
-    {
-        logger.LogWarning(
-            "Cancel denied: no Order {OrderId} owned by Caller {CallerSub}",
-            orderId,
-            callerIdentity);
-    }
-
-    private static void LogGetDenied(ILogger logger, string callerIdentity, int orderId)
-    {
-        logger.LogWarning(
-            "Get denied: no Order {OrderId} owned by Caller {CallerSub}",
-            orderId,
-            callerIdentity);
     }
 
     public static async Task<Ok<IEnumerable<OrderSummary>>> GetOrdersByUserAsync([AsParameters] OrderServices services)

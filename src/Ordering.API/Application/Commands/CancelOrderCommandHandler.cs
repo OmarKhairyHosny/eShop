@@ -56,10 +56,7 @@ public class CancelOrderCommandHandler : IRequestHandler<CancelOrderCommand, boo
     // never Order contents or the address.
     private bool Denied(string callerIdentity, int orderId)
     {
-        _logger.LogWarning(
-            "Cancel denied: Caller {CallerSub} is not the Order owner of Order {OrderId}",
-            callerIdentity,
-            orderId);
+        OrderingApiTrace.LogCancelDeniedCallerIsNotOrderOwner(_logger, callerIdentity, orderId);
 
         return false;
     }

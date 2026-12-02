@@ -88,6 +88,21 @@ public class CancelOrderCommandHandlerTest
     }
 
     [TestMethod]
+    public async Task Caller_is_refused_and_nothing_is_saved_when_the_orders_buyer_record_is_missing()
+    {
+        // The Order points at a Buyer that cannot be loaded, so it has no provable Order owner.
+        const int missingBuyerId = 999;
+        var order = GivenOrder(buyerId: missingBuyerId);
+        _buyerRepositoryMock.FindByIdAsync(missingBuyerId).Returns(Task.FromResult<Buyer>(null));
+        _identityServiceMock.GetUserIdentity().Returns(OrderOwnerSub);
+
+        var result = await NewHandler().Handle(new CancelOrderCommand(OrderNumber), CancellationToken.None);
+
+        await AssertRefusedWithoutSaving(result, order);
+        AssertSingleDenialWarning(OrderOwnerSub);
+    }
+
+    [TestMethod]
     public async Task Failed_payment_cancels_the_order_without_a_caller()
     {
         var order = GivenOrder(buyerId: OrderOwnerBuyerId);

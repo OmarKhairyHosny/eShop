@@ -1,6 +1,5 @@
 namespace eShop.Ordering.API.Application.Commands;
 
-// Regular CommandHandler
 public class CancelOrderForFailedPaymentCommandHandler : IRequestHandler<CancelOrderForFailedPaymentCommand, bool>
 {
     private readonly IOrderRepository _orderRepository;
@@ -14,8 +13,6 @@ public class CancelOrderForFailedPaymentCommandHandler : IRequestHandler<CancelO
     /// Handler which processes the command when
     /// the payment service reports that the payment failed
     /// </summary>
-    /// <param name="command"></param>
-    /// <returns></returns>
     public async Task<bool> Handle(CancelOrderForFailedPaymentCommand command, CancellationToken cancellationToken)
     {
         var orderToUpdate = await _orderRepository.GetAsync(command.OrderNumber);

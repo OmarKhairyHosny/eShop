@@ -99,6 +99,25 @@ public sealed class OrderingApiTests : IClassFixture<OrderingApiFixture>
     }
 
     [Fact]
+    public async Task OrderOwnerCanReuseARequestIdThatWasDeniedToASecondCaller()
+    {
+        var orderNumber = await PlaceOrderAsDefaultCallerAsync();
+        var requestId = Guid.NewGuid();
+
+        var denied = await _httpClient.SendAsync(CancelRequest(orderNumber, requestId).AsSecondCaller(), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+        Assert.Equal("Submitted", await GetOrderStatusAsDefaultCallerAsync(orderNumber));
+
+        // The denied cancel left no trace in the idempotency table, so the Order owner's cancel
+        // with the same request ID is handled for real rather than answered as a duplicate.
+        var byOrderOwner = await _httpClient.SendAsync(CancelRequest(orderNumber, requestId), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, byOrderOwner.StatusCode);
+        Assert.Equal("Cancelled", await GetOrderStatusAsDefaultCallerAsync(orderNumber));
+    }
+
+    [Fact]
     public async Task DeniedCancelIsIndistinguishableFromCancellingAMissingOrder()
     {
         var orderNumber = await PlaceOrderAsDefaultCallerAsync();
@@ -224,7 +243,7 @@ public sealed class OrderingApiTests : IClassFixture<OrderingApiFixture>
         var orderNumber = await PlaceOrderAsDefaultCallerAsync();
         await MarkOrderPaidAsync(orderNumber);
 
-        var denied = await _httpClient.SendAsync(ShipRequest(orderNumber, Guid.NewGuid()).WithRoles("customer"), TestContext.Current.CancellationToken);
+        var denied = await _httpClient.SendAsync(ShipRequest(orderNumber, Guid.NewGuid()).WithRoles("support"), TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
         Assert.Equal("Paid", await GetOrderStatusAsDefaultCallerAsync(orderNumber));
