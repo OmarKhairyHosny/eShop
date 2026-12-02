@@ -11,14 +11,14 @@ public class OrdersWebApiTest
     private readonly IMediator _mediatorMock;
     private readonly IOrderQueries _orderQueriesMock;
     private readonly IIdentityService _identityServiceMock;
-    private readonly ILogger<OrderServices> _loggerMock;
+    private readonly RecordingLogger<OrderServices> _logger;
 
     public OrdersWebApiTest()
     {
         _mediatorMock = Substitute.For<IMediator>();
         _orderQueriesMock = Substitute.For<IOrderQueries>();
         _identityServiceMock = Substitute.For<IIdentityService>();
-        _loggerMock = Substitute.For<ILogger<OrderServices>>();
+        _logger = new RecordingLogger<OrderServices>();
     }
 
     [TestMethod]
@@ -30,7 +30,7 @@ public class OrdersWebApiTest
             .Returns(Task.FromResult(true));
 
         // Act
-        var orderServices = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _loggerMock);
+        var orderServices = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _logger);
         var result = await OrdersApi.CancelOrderAsync(Guid.NewGuid(), new CancelOrderCommand(1), orderServices);
 
         // Assert
@@ -45,7 +45,7 @@ public class OrdersWebApiTest
             .Returns(Task.FromResult(true));
 
         // Act
-        var orderServices = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _loggerMock);
+        var orderServices = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _logger);
         var result = await OrdersApi.CancelOrderAsync(Guid.Empty, new CancelOrderCommand(1), orderServices);
 
         // Assert
@@ -60,7 +60,7 @@ public class OrdersWebApiTest
             .Returns(Task.FromResult(true));
 
         // Act
-        var orderServices = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _loggerMock);
+        var orderServices = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _logger);
         var result = await OrdersApi.ShipOrderAsync(Guid.NewGuid(), new ShipOrderCommand(1), orderServices);
 
         // Assert
@@ -76,7 +76,7 @@ public class OrdersWebApiTest
             .Returns(Task.FromResult(true));
 
         // Act
-        var orderServices = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _loggerMock);
+        var orderServices = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _logger);
         var result = await OrdersApi.ShipOrderAsync(Guid.Empty, new ShipOrderCommand(1), orderServices);
 
         // Assert
@@ -96,7 +96,7 @@ public class OrdersWebApiTest
             .Returns(Task.FromResult(fakeDynamicResult));
 
         // Act
-        var orderServices = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _loggerMock);
+        var orderServices = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _logger);
         var result = await OrdersApi.GetOrdersByUserAsync(orderServices);
 
         // Assert
@@ -114,7 +114,7 @@ public class OrdersWebApiTest
             .Returns(Task.FromResult(fakeDynamicResult));
 
         // Act
-        var orderServices = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _loggerMock);
+        var orderServices = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _logger);
         var result = await OrdersApi.GetOrderAsync(fakeOrderId, orderServices);
 
         // Assert
@@ -134,7 +134,7 @@ public class OrdersWebApiTest
 #pragma warning restore NS5003
 
         // Act
-        var orderServices = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _loggerMock);
+        var orderServices = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _logger);
         var result = await OrdersApi.GetOrderAsync(fakeOrderId, orderServices);
 
         // Assert
@@ -145,7 +145,7 @@ public class OrdersWebApiTest
     public async Task Get_order_passes_the_callers_identity_and_the_requested_order_to_the_query()
     {
         _identityServiceMock.GetUserIdentity().Returns(CallerSub);
-        var services = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _loggerMock);
+        var services = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _logger);
 
         await OrdersApi.GetOrderAsync(123, services);
 
@@ -161,7 +161,7 @@ public class OrdersWebApiTest
         _orderQueriesMock.GetOrderAsync(123, CallerSub)
             .Throws(new KeyNotFoundException());
 #pragma warning restore NS5003
-        var services = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _loggerMock);
+        var services = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _logger);
 
         var result = await OrdersApi.GetOrderAsync(123, services);
 
@@ -176,7 +176,7 @@ public class OrdersWebApiTest
         _identityServiceMock.GetUserIdentity().Returns(callerIdentity);
         _orderQueriesMock.GetOrderAsync(Arg.Any<int>(), Arg.Any<string>())
             .Returns(Task.FromResult(new Order()));
-        var services = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _loggerMock);
+        var services = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _logger);
 
         var result = await OrdersApi.GetOrderAsync(123, services);
 
@@ -190,7 +190,7 @@ public class OrdersWebApiTest
         GivenCallerIsOrderOwner(orderNumber: 1);
         _mediatorMock.Send(Arg.Any<IdentifiedCommand<CancelOrderCommand, bool>>(), default)
             .Returns(Task.FromResult(false));
-        var services = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _loggerMock);
+        var services = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _logger);
 
         var result = await OrdersApi.CancelOrderAsync(Guid.NewGuid(), new CancelOrderCommand(1), services);
 
@@ -203,7 +203,7 @@ public class OrdersWebApiTest
     {
         _mediatorMock.Send(Arg.Any<IdentifiedCommand<ShipOrderCommand, bool>>(), default)
             .Returns(Task.FromResult(false));
-        var services = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _loggerMock);
+        var services = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _logger);
 
         var result = await OrdersApi.ShipOrderAsync(Guid.NewGuid(), new ShipOrderCommand(1), services);
 
@@ -216,7 +216,7 @@ public class OrdersWebApiTest
     {
         _identityServiceMock.GetUserIdentity().Returns(CallerSub);
         _orderQueriesMock.IsOrderOwnerAsync(1, CallerSub).Returns(Task.FromResult(false));
-        var services = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _loggerMock);
+        var services = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _logger);
 
         var result = await OrdersApi.CancelOrderAsync(Guid.NewGuid(), new CancelOrderCommand(1), services);
 
@@ -228,7 +228,7 @@ public class OrdersWebApiTest
     public async Task Cancel_order_owner_lookup_is_scoped_to_the_requested_order()
     {
         GivenCallerIsOrderOwner(orderNumber: 1);
-        var services = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _loggerMock);
+        var services = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _logger);
 
         // The Caller owns Order 1, not Order 2.
         var result = await OrdersApi.CancelOrderAsync(Guid.NewGuid(), new CancelOrderCommand(2), services);
@@ -237,7 +237,110 @@ public class OrdersWebApiTest
         Assert.IsEmpty(_mediatorMock.ReceivedCalls());
     }
 
+    [TestMethod]
+    public async Task Cancel_order_logs_a_warning_with_the_callers_sub_and_order_id_when_caller_is_not_the_order_owner()
+    {
+        _identityServiceMock.GetUserIdentity().Returns(CallerSub);
+        _orderQueriesMock.IsOrderOwnerAsync(1, CallerSub).Returns(Task.FromResult(false));
+        var services = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _logger);
+
+        await OrdersApi.CancelOrderAsync(Guid.NewGuid(), new CancelOrderCommand(1), services);
+
+        AssertSingleDenialWarning(CallerSub, orderId: 1);
+    }
+
+    [TestMethod]
+    public async Task Cancel_order_logs_no_warning_when_the_order_owner_cancels()
+    {
+        GivenCallerIsOrderOwner(orderNumber: 1);
+        _mediatorMock.Send(Arg.Any<IdentifiedCommand<CancelOrderCommand, bool>>(), default)
+            .Returns(Task.FromResult(true));
+        var services = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _logger);
+
+        var result = await OrdersApi.CancelOrderAsync(Guid.NewGuid(), new CancelOrderCommand(1), services);
+
+        Assert.IsInstanceOfType<Ok>(result.Result);
+        Assert.IsEmpty(_logger.Warnings.ToList());
+    }
+
+    [TestMethod]
+    public async Task Get_order_logs_a_warning_with_the_callers_sub_and_order_id_when_the_query_finds_no_order_owned_by_the_caller()
+    {
+        _identityServiceMock.GetUserIdentity().Returns(CallerSub);
+#pragma warning disable NS5003
+        _orderQueriesMock.GetOrderAsync(123, CallerSub)
+            .Throws(new KeyNotFoundException());
+#pragma warning restore NS5003
+        var services = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _logger);
+
+        await OrdersApi.GetOrderAsync(123, services);
+
+        AssertSingleDenialWarning(CallerSub, orderId: 123);
+    }
+
+    [TestMethod]
+    public async Task Get_order_logs_a_warning_with_the_order_id_when_caller_has_no_identity()
+    {
+        _identityServiceMock.GetUserIdentity().Returns((string)null);
+        var services = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _logger);
+
+        await OrdersApi.GetOrderAsync(123, services);
+
+        AssertSingleDenialWarning(callerSub: null, orderId: 123);
+    }
+
+    [TestMethod]
+    public async Task Get_order_logs_no_warning_when_the_order_owner_views_their_order()
+    {
+        _identityServiceMock.GetUserIdentity().Returns(CallerSub);
+        _orderQueriesMock.GetOrderAsync(123, CallerSub)
+            .Returns(Task.FromResult(new Order()));
+        var services = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _logger);
+
+        var result = await OrdersApi.GetOrderAsync(123, services);
+
+        Assert.IsInstanceOfType<Ok<Order>>(result.Result);
+        Assert.IsEmpty(_logger.Warnings.ToList());
+    }
+
+    [TestMethod]
+    public async Task Get_order_does_not_log_a_failed_lookup_as_a_denial()
+    {
+        // Only "no Order owned by the Caller" is a security signal; a failing query is not.
+        _identityServiceMock.GetUserIdentity().Returns(CallerSub);
+#pragma warning disable NS5003
+        _orderQueriesMock.GetOrderAsync(123, CallerSub)
+            .Throws(new InvalidOperationException("database unavailable"));
+#pragma warning restore NS5003
+        var services = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _logger);
+
+        var result = await OrdersApi.GetOrderAsync(123, services);
+
+        Assert.IsInstanceOfType<NotFound>(result.Result);
+        Assert.IsEmpty(_logger.Warnings.ToList());
+    }
+
     private const string CallerSub = "caller-sub";
+
+    /// <summary>
+    /// Exactly one warning, carrying the Caller's sub and the Order ID and nothing else
+    /// (no Order contents, no address).
+    /// </summary>
+    private void AssertSingleDenialWarning(string callerSub, int orderId)
+    {
+        var warnings = _logger.Warnings.ToList();
+        Assert.HasCount(1, warnings);
+        var warning = warnings[0];
+
+        Assert.AreEqual(callerSub, warning.Values["CallerSub"]);
+        Assert.AreEqual(orderId, warning.Values["OrderId"]);
+        Assert.HasCount(2, warning.Values);
+        Assert.Contains(orderId.ToString(), warning.Message);
+        if (callerSub is not null)
+        {
+            Assert.Contains(callerSub, warning.Message);
+        }
+    }
 
     private void GivenCallerIsOrderOwner(int orderNumber)
     {

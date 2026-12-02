@@ -15,6 +15,7 @@ public class CancelOrderCommandHandlerTest
     private readonly IOrderRepository _orderRepositoryMock = Substitute.For<IOrderRepository>();
     private readonly IBuyerRepository _buyerRepositoryMock = Substitute.For<IBuyerRepository>();
     private readonly IIdentityService _identityServiceMock = Substitute.For<IIdentityService>();
+    private readonly RecordingLogger<CancelOrderCommandHandler> _logger = new();
 
     public CancelOrderCommandHandlerTest()
     {
@@ -35,6 +36,7 @@ public class CancelOrderCommandHandlerTest
         Assert.IsTrue(result);
         Assert.AreEqual(OrderStatus.Cancelled, order.OrderStatus);
         await _orderRepositoryMock.UnitOfWork.Received(1).SaveEntitiesAsync(Arg.Any<CancellationToken>());
+        Assert.IsEmpty(_logger.Warnings.ToList());
     }
 
     [TestMethod]
@@ -46,6 +48,7 @@ public class CancelOrderCommandHandlerTest
         var result = await NewHandler().Handle(new CancelOrderCommand(OrderNumber), CancellationToken.None);
 
         await AssertRefusedWithoutSaving(result, order);
+        AssertSingleDenialWarning(SecondCallerSub);
     }
 
     [TestMethod]
@@ -57,6 +60,7 @@ public class CancelOrderCommandHandlerTest
         var result = await NewHandler().Handle(new CancelOrderCommand(OrderNumber), CancellationToken.None);
 
         await AssertRefusedWithoutSaving(result, order);
+        AssertSingleDenialWarning(OrderOwnerSub);
     }
 
     [TestMethod]
@@ -68,6 +72,7 @@ public class CancelOrderCommandHandlerTest
         var result = await NewHandler().Handle(new CancelOrderCommand(OrderNumber), CancellationToken.None);
 
         await AssertRefusedWithoutSaving(result, order);
+        AssertSingleDenialWarning(callerSub: null);
     }
 
     [TestMethod]
@@ -108,7 +113,27 @@ public class CancelOrderCommandHandlerTest
     }
 
     private CancelOrderCommandHandler NewHandler()
-        => new(_orderRepositoryMock, _buyerRepositoryMock, _identityServiceMock);
+        => new(_orderRepositoryMock, _buyerRepositoryMock, _identityServiceMock, _logger);
+
+    /// <summary>
+    /// Exactly one warning, carrying the Caller's sub and the Order ID and nothing else
+    /// (no Order contents, no address).
+    /// </summary>
+    private void AssertSingleDenialWarning(string callerSub)
+    {
+        var warnings = _logger.Warnings.ToList();
+        Assert.HasCount(1, warnings);
+        var warning = warnings[0];
+
+        Assert.AreEqual(callerSub, warning.Values["CallerSub"]);
+        Assert.AreEqual(OrderNumber, warning.Values["OrderId"]);
+        Assert.HasCount(2, warning.Values);
+        Assert.Contains(OrderNumber.ToString(), warning.Message);
+        if (callerSub is not null)
+        {
+            Assert.Contains(callerSub, warning.Message);
+        }
+    }
 
     private Order GivenOrder(int? buyerId)
     {

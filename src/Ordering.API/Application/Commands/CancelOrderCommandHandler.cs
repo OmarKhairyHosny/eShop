@@ -6,15 +6,18 @@ public class CancelOrderCommandHandler : IRequestHandler<CancelOrderCommand, boo
     private readonly IOrderRepository _orderRepository;
     private readonly IBuyerRepository _buyerRepository;
     private readonly IIdentityService _identityService;
+    private readonly ILogger<CancelOrderCommandHandler> _logger;
 
     public CancelOrderCommandHandler(
         IOrderRepository orderRepository,
         IBuyerRepository buyerRepository,
-        IIdentityService identityService)
+        IIdentityService identityService,
+        ILogger<CancelOrderCommandHandler> logger)
     {
         _orderRepository = orderRepository;
         _buyerRepository = buyerRepository;
         _identityService = identityService;
+        _logger = logger;
     }
 
     /// <summary>
@@ -35,17 +38,30 @@ public class CancelOrderCommandHandler : IRequestHandler<CancelOrderCommand, boo
         var callerIdentity = _identityService.GetUserIdentity();
         if (string.IsNullOrEmpty(callerIdentity) || orderToUpdate.BuyerId is not int orderOwnerId)
         {
-            return false;
+            return Denied(callerIdentity, command.OrderNumber);
         }
 
         var orderOwner = await _buyerRepository.FindByIdAsync(orderOwnerId);
         if (orderOwner is null || orderOwner.IdentityGuid != callerIdentity)
         {
-            return false;
+            return Denied(callerIdentity, command.OrderNumber);
         }
 
         orderToUpdate.SetCancelledStatus();
         return await _orderRepository.UnitOfWork.SaveEntitiesAsync(cancellationToken);
+    }
+
+    // Security signal. The endpoint's owner-scoped lookup should have stopped this Caller already,
+    // so reaching the guard is worth noticing. Only the Caller's sub and the Order ID are logged:
+    // never Order contents or the address.
+    private bool Denied(string callerIdentity, int orderId)
+    {
+        _logger.LogWarning(
+            "Cancel denied: Caller {CallerSub} is not the Order owner of Order {OrderId}",
+            callerIdentity,
+            orderId);
+
+        return false;
     }
 }
 
