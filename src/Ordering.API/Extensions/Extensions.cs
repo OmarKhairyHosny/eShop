@@ -8,6 +8,7 @@ internal static class Extensions
         
         // Add the authentication services to DI
         builder.AddDefaultAuthentication();
+        services.AddOrderingPolicies();
 
         // Pooling is disabled because of the following error:
         // Unhandled exception. System.InvalidOperationException:

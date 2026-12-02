@@ -8,6 +8,7 @@ static class TestCaller
 {
     public const string SubHeader = "X-Test-Caller-Sub";
     public const string RolesHeader = "X-Test-Caller-Roles";
+    public const string UnauthenticatedHeader = "X-Test-Caller-Unauthenticated";
 
     public const string SecondCallerId = "5b1d7c2e-8f4a-4d39-a6c1-2e9f0b7d3c11";
     public const string AdministratorRole = "administrator";
@@ -25,6 +26,14 @@ static class TestCaller
     {
         request.Headers.Remove(RolesHeader);
         request.Headers.Add(RolesHeader, string.Join(',', roles));
+        return request;
+    }
+
+    /// <summary>Runs the request with no identity at all, as a request without a token would.</summary>
+    public static HttpRequestMessage AsUnauthenticatedCaller(this HttpRequestMessage request)
+    {
+        request.Headers.Remove(UnauthenticatedHeader);
+        request.Headers.Add(UnauthenticatedHeader, "true");
         return request;
     }
 

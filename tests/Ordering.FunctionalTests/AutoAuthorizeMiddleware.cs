@@ -18,6 +18,13 @@ class AutoAuthorizeMiddleware
 
     public async Task Invoke(HttpContext httpContext)
     {
+        if (httpContext.Request.Headers.ContainsKey(TestCaller.UnauthenticatedHeader))
+        {
+            // No identity at all, as for a request that carries no token.
+            await _next.Invoke(httpContext);
+            return;
+        }
+
         var sub = httpContext.Request.Headers[TestCaller.SubHeader].FirstOrDefault() ?? IDENTITY_ID;
         var roles = httpContext.Request.Headers[TestCaller.RolesHeader]
             .SelectMany(value => (value ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));

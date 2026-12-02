@@ -7,7 +7,10 @@ using Asp.Versioning.Http;
 using eShop.Ordering.API.Application.Commands;
 using eShop.Ordering.API.Application.Models;
 using eShop.Ordering.API.Application.Queries;
+using OrderStatus = eShop.Ordering.Domain.AggregatesModel.OrderAggregate.OrderStatus;
+using eShop.Ordering.Infrastructure;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
 
 namespace eShop.Ordering.FunctionalTests;
 
@@ -165,11 +168,14 @@ public sealed class OrderingApiTests : IClassFixture<OrderingApiFixture>
     public async Task ShipWithEmptyGuidFails()
     {
         // Act
-        var content = new StringContent(BuildOrder(), UTF8Encoding.UTF8, "application/json")
+        var request = new HttpRequestMessage(HttpMethod.Put, "api/orders/ship")
         {
-            Headers = { { "x-requestid", Guid.Empty.ToString() } }
-        };
-        var response = await _httpClient.PutAsync("api/orders/ship", content, TestContext.Current.CancellationToken);
+            Content = new StringContent(BuildOrder(), UTF8Encoding.UTF8, "application/json")
+            {
+                Headers = { { "x-requestid", Guid.Empty.ToString() } }
+            }
+        }.AsAdministrator();
+        var response = await _httpClient.SendAsync(request, TestContext.Current.CancellationToken);
         var s = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
 
         // Assert
@@ -180,14 +186,112 @@ public sealed class OrderingApiTests : IClassFixture<OrderingApiFixture>
     public async Task ShipNonExistentOrderFails()
     {
         // Act
-        var content = new StringContent(BuildOrder(), UTF8Encoding.UTF8, "application/json")
+        var request = new HttpRequestMessage(HttpMethod.Put, "api/orders/ship")
         {
-            Headers = { { "x-requestid", Guid.NewGuid().ToString() } }
-        };
-        var response = await _httpClient.PutAsync("api/orders/ship", content, TestContext.Current.CancellationToken);
+            Content = new StringContent(BuildOrder(), UTF8Encoding.UTF8, "application/json")
+            {
+                Headers = { { "x-requestid", Guid.NewGuid().ToString() } }
+            }
+        }.AsAdministrator();
+        var response = await _httpClient.SendAsync(request, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task OrderOwnerWithoutAdministratorRoleCannotShipTheirOwnOrder()
+    {
+        var orderNumber = await PlaceOrderAsDefaultCallerAsync();
+        await MarkOrderPaidAsync(orderNumber);
+        var requestId = Guid.NewGuid();
+
+        var denied = await _httpClient.SendAsync(ShipRequest(orderNumber, requestId), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        Assert.Equal("Paid", await GetOrderStatusAsDefaultCallerAsync(orderNumber));
+
+        // A denied ship must not be recorded as a handled request: replaying it is still denied.
+        var replayed = await _httpClient.SendAsync(ShipRequest(orderNumber, requestId), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Forbidden, replayed.StatusCode);
+        Assert.Equal("Paid", await GetOrderStatusAsDefaultCallerAsync(orderNumber));
+    }
+
+    [Fact]
+    public async Task CallerWithAnotherRoleCannotShipAnOrder()
+    {
+        var orderNumber = await PlaceOrderAsDefaultCallerAsync();
+        await MarkOrderPaidAsync(orderNumber);
+
+        var denied = await _httpClient.SendAsync(ShipRequest(orderNumber, Guid.NewGuid()).WithRoles("customer"), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        Assert.Equal("Paid", await GetOrderStatusAsDefaultCallerAsync(orderNumber));
+    }
+
+    [Fact]
+    public async Task CallerWithoutAdministratorRoleIsForbiddenBeforeAnyOrderLookup()
+    {
+        // Neither a missing Order (500 for an Administrator) nor an invalid request ID (400)
+        // is revealed to a Caller who may not ship at all.
+        var missingOrder = await _httpClient.SendAsync(ShipRequest(int.MaxValue, Guid.NewGuid()), TestContext.Current.CancellationToken);
+        var emptyRequestId = await _httpClient.SendAsync(ShipRequest(int.MaxValue, Guid.Empty), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Forbidden, missingOrder.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, emptyRequestId.StatusCode);
+    }
+
+    [Fact]
+    public async Task UnauthenticatedCallerCannotShipAnOrder()
+    {
+        var orderNumber = await PlaceOrderAsDefaultCallerAsync();
+        await MarkOrderPaidAsync(orderNumber);
+
+        var denied = await _httpClient.SendAsync(ShipRequest(orderNumber, Guid.NewGuid()).AsUnauthenticatedCaller(), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
+        Assert.Equal("Paid", await GetOrderStatusAsDefaultCallerAsync(orderNumber));
+    }
+
+    [Fact]
+    public async Task AdministratorShipsAnotherBuyersPaidOrder()
+    {
+        var orderNumber = await PlaceOrderAsDefaultCallerAsync();
+        await MarkOrderPaidAsync(orderNumber);
+
+        var response = await _httpClient.SendAsync(
+            ShipRequest(orderNumber, Guid.NewGuid()).AsSecondCaller().AsAdministrator(),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("Shipped", await GetOrderStatusAsDefaultCallerAsync(orderNumber));
+    }
+
+    private static HttpRequestMessage ShipRequest(int orderNumber, Guid requestId)
+        => new(HttpMethod.Put, "api/orders/ship")
+        {
+            Content = new StringContent(JsonSerializer.Serialize(new { OrderNumber = orderNumber }), UTF8Encoding.UTF8, "application/json")
+            {
+                Headers = { { "x-requestid", requestId.ToString() } }
+            }
+        };
+
+    /// <summary>
+    /// Moves an Order straight to Paid, the only status it can be shipped from. Stock and payment
+    /// confirmation arrive over the event bus, which the functional tests run without.
+    /// </summary>
+    private async Task MarkOrderPaidAsync(int orderNumber)
+    {
+        await using var scope = _webApplicationFactory.Services.CreateAsyncScope();
+        var orderingContext = scope.ServiceProvider.GetRequiredService<OrderingContext>();
+
+        var updated = await orderingContext.Orders
+            .Where(o => o.Id == orderNumber)
+            .ExecuteUpdateAsync(o => o.SetProperty(order => order.OrderStatus, OrderStatus.Paid), TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, updated);
+        Assert.Equal("Paid", await GetOrderStatusAsDefaultCallerAsync(orderNumber));
     }
 
     [Fact]
