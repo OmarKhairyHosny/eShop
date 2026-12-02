@@ -87,9 +87,17 @@ public static class OrdersApi
 
     public static async Task<Results<Ok<Order>, NotFound>> GetOrderAsync(int orderId, [AsParameters] OrderServices services)
     {
+        // Only the Order owner may view an Order. A missing Order, another Buyer's Order and an
+        // Order with no Buyer are deliberately indistinguishable: all are answered with 404.
+        var callerIdentity = services.IdentityService.GetUserIdentity();
+        if (string.IsNullOrEmpty(callerIdentity))
+        {
+            return TypedResults.NotFound();
+        }
+
         try
         {
-            var order = await services.Queries.GetOrderAsync(orderId);
+            var order = await services.Queries.GetOrderAsync(orderId, callerIdentity);
             return TypedResults.Ok(order);
         }
         catch

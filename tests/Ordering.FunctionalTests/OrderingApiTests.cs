@@ -295,6 +295,98 @@ public sealed class OrderingApiTests : IClassFixture<OrderingApiFixture>
     }
 
     [Fact]
+    public async Task OrderOwnerViewsTheirOrder()
+    {
+        var orderNumber = await PlaceOrderAsDefaultCallerAsync();
+
+        var response = await _httpClient.SendAsync(GetOrderRequest(orderNumber), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var order = await response.Content.ReadFromJsonAsync<Order>(TestContext.Current.CancellationToken);
+        Assert.Equal(orderNumber, order.OrderNumber);
+        Assert.Equal("Submitted", order.Status);
+        Assert.Equal("Street", order.Street);
+        Assert.Single(order.OrderItems);
+    }
+
+    [Fact]
+    public async Task SecondCallerCannotViewAnotherBuyersOrder()
+    {
+        var orderNumber = await PlaceOrderAsDefaultCallerAsync();
+
+        var denied = await _httpClient.SendAsync(GetOrderRequest(orderNumber).AsSecondCaller(), TestContext.Current.CancellationToken);
+        var missing = await _httpClient.SendAsync(GetOrderRequest(int.MaxValue).AsSecondCaller(), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+        await AssertIdenticalResponsesAsync(missing, denied);
+    }
+
+    [Fact]
+    public async Task SecondCallerWithAdministratorRoleCannotViewAnotherBuyersOrder()
+    {
+        var orderNumber = await PlaceOrderAsDefaultCallerAsync();
+
+        var denied = await _httpClient.SendAsync(GetOrderRequest(orderNumber).AsSecondCaller().AsAdministrator(), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+    }
+
+    [Fact]
+    public async Task OrderWithNoBuyerCannotBeViewedByAnyone()
+    {
+        var orderNumber = await PlaceOrderAsDefaultCallerAsync();
+        await RemoveBuyerFromOrderAsync(orderNumber);
+
+        var formerOwner = await _httpClient.SendAsync(GetOrderRequest(orderNumber), TestContext.Current.CancellationToken);
+        var secondCaller = await _httpClient.SendAsync(GetOrderRequest(orderNumber).AsSecondCaller(), TestContext.Current.CancellationToken);
+        var missing = await _httpClient.SendAsync(GetOrderRequest(int.MaxValue), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.NotFound, formerOwner.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, secondCaller.StatusCode);
+        await AssertIdenticalResponsesAsync(missing, formerOwner);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public async Task OrderWithNoBuyerIsNotFoundForACallerWithNoIdentity(string callerIdentity)
+    {
+        // Asked straight of the query: a missing identity must never be compared with a missing Buyer.
+        var orderNumber = await PlaceOrderAsDefaultCallerAsync();
+        await RemoveBuyerFromOrderAsync(orderNumber);
+
+        await using var scope = _webApplicationFactory.Services.CreateAsyncScope();
+        var queries = scope.ServiceProvider.GetRequiredService<IOrderQueries>();
+
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => queries.GetOrderAsync(orderNumber, callerIdentity));
+    }
+
+    private static HttpRequestMessage GetOrderRequest(int orderNumber)
+        => new(HttpMethod.Get, $"api/orders/{orderNumber}");
+
+    private static async Task AssertIdenticalResponsesAsync(HttpResponseMessage expected, HttpResponseMessage actual)
+    {
+        Assert.Equal(expected.StatusCode, actual.StatusCode);
+        Assert.Equal(expected.Content.Headers.ContentType, actual.Content.Headers.ContentType);
+        Assert.Equal(
+            await expected.Content.ReadAsStringAsync(TestContext.Current.CancellationToken),
+            await actual.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>Leaves an Order with no Buyer, and so with no Order owner.</summary>
+    private async Task RemoveBuyerFromOrderAsync(int orderNumber)
+    {
+        await using var scope = _webApplicationFactory.Services.CreateAsyncScope();
+        var orderingContext = scope.ServiceProvider.GetRequiredService<OrderingContext>();
+
+        var updated = await orderingContext.Orders
+            .Where(o => o.Id == orderNumber)
+            .ExecuteUpdateAsync(o => o.SetProperty(order => order.BuyerId, (int?)null), TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, updated);
+    }
+
+    [Fact]
     public async Task GetStoredOrdersWithOrderId()
     {
         // Act

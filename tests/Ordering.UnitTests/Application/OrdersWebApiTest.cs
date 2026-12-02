@@ -109,7 +109,8 @@ public class OrdersWebApiTest
         // Arrange
         var fakeOrderId = 123;
         var fakeDynamicResult = new Order();
-        _orderQueriesMock.GetOrderAsync(Arg.Any<int>())
+        _identityServiceMock.GetUserIdentity().Returns(CallerSub);
+        _orderQueriesMock.GetOrderAsync(fakeOrderId, CallerSub)
             .Returns(Task.FromResult(fakeDynamicResult));
 
         // Act
@@ -126,8 +127,9 @@ public class OrdersWebApiTest
     {
         // Arrange
         var fakeOrderId = 123;
+        _identityServiceMock.GetUserIdentity().Returns(CallerSub);
 #pragma warning disable NS5003
-        _orderQueriesMock.GetOrderAsync(Arg.Any<int>())
+        _orderQueriesMock.GetOrderAsync(Arg.Any<int>(), Arg.Any<string>())
             .Throws(new KeyNotFoundException());
 #pragma warning restore NS5003
 
@@ -137,6 +139,49 @@ public class OrdersWebApiTest
 
         // Assert
         Assert.IsInstanceOfType<NotFound>(result.Result);
+    }
+
+    [TestMethod]
+    public async Task Get_order_passes_the_callers_identity_and_the_requested_order_to_the_query()
+    {
+        _identityServiceMock.GetUserIdentity().Returns(CallerSub);
+        var services = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _loggerMock);
+
+        await OrdersApi.GetOrderAsync(123, services);
+
+        await _orderQueriesMock.Received(1).GetOrderAsync(123, CallerSub);
+        Assert.HasCount(1, _orderQueriesMock.ReceivedCalls());
+    }
+
+    [TestMethod]
+    public async Task Get_order_returns_not_found_when_the_query_finds_no_order_owned_by_the_caller()
+    {
+        _identityServiceMock.GetUserIdentity().Returns(CallerSub);
+#pragma warning disable NS5003
+        _orderQueriesMock.GetOrderAsync(123, CallerSub)
+            .Throws(new KeyNotFoundException());
+#pragma warning restore NS5003
+        var services = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _loggerMock);
+
+        var result = await OrdersApi.GetOrderAsync(123, services);
+
+        Assert.IsInstanceOfType<NotFound>(result.Result);
+    }
+
+    [TestMethod]
+    [DataRow(null)]
+    [DataRow("")]
+    public async Task Get_order_returns_not_found_and_runs_no_query_when_caller_has_no_identity(string callerIdentity)
+    {
+        _identityServiceMock.GetUserIdentity().Returns(callerIdentity);
+        _orderQueriesMock.GetOrderAsync(Arg.Any<int>(), Arg.Any<string>())
+            .Returns(Task.FromResult(new Order()));
+        var services = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _loggerMock);
+
+        var result = await OrdersApi.GetOrderAsync(123, services);
+
+        Assert.IsInstanceOfType<NotFound>(result.Result);
+        Assert.IsEmpty(_orderQueriesMock.ReceivedCalls());
     }
 
     [TestMethod]
