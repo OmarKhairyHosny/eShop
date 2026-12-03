@@ -25,7 +25,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
+      # No key is left on disk while the agent works: it can't push even if it tried.
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-dotnet@v4
         with:
@@ -70,13 +73,17 @@ jobs:
         run: dotnet test --project tests/Ordering.UnitTests/Ordering.UnitTests.csproj
 
       # Human gate: open a PR, never merge.
+      # The personal token is used only here, after every gate passed.
+      # Pushing and opening the PR with it (not github.token) lets the normal CI run on the PR.
       - name: Push the branch and open a PR
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.AGENT_GH_TOKEN }}
+          REPO: ${{ github.repository }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
           ISSUE_TITLE: ${{ github.event.issue.title }}
         run: |
-          git push origin "agent/issue-$ISSUE_NUMBER"
-          gh pr create --head "agent/issue-$ISSUE_NUMBER" \
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" "agent/issue-$ISSUE_NUMBER"
+          # --repo and --base matter on a fork: without them gh may target the original dotnet/eShop.
+          gh pr create --repo "$REPO" --base "${{ github.event.repository.default_branch }}" --head "agent/issue-$ISSUE_NUMBER" \
             --title "Agent: $ISSUE_TITLE" \
             --body "Closes #$ISSUE_NUMBER. Opened by the agent workflow. Needs human review before merge."
