@@ -55,9 +55,9 @@ jobs:
           Rules: if CONTEXT.md exists, read it first. Touch only src/ and tests/. Write a failing test first, then make it pass.
           Run: dotnet test --project tests/Ordering.UnitTests/Ordering.UnitTests.csproj
           Commit only if it passes. Never push, never touch .github/."
-          claude -p --permission-mode acceptEdits \
-            --allowedTools "Bash(dotnet build:*)" "Bash(dotnet test:*)" "Bash(git add:*)" "Bash(git commit:*)" "Bash(git status:*)" "Bash(git diff:*)" \
-            "$PROMPT"
+          # The prompt goes FIRST: --allowedTools takes every word after it as a tool name.
+          claude -p "$PROMPT" --permission-mode acceptEdits \
+            --allowedTools "Bash(dotnet build:*)" "Bash(dotnet test:*)" "Bash(git add:*)" "Bash(git commit:*)" "Bash(git status:*)" "Bash(git diff:*)"
 
       # Gate 2 (code): there must be a commit, and nothing may touch the workflows.
       - name: Check what the agent did
