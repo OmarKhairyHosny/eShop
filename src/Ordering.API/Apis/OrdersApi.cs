@@ -8,7 +8,8 @@ public static class OrdersApi
         var api = app.MapGroup("api/orders").HasApiVersion(1.0);
 
         api.MapPut("/cancel", CancelOrderAsync);
-        api.MapPut("/ship", ShipOrderAsync);
+        api.MapPut("/ship", ShipOrderAsync)
+            .RequireAuthorization(OrderingPolicies.Administrator);
         api.MapGet("{orderId:int}", GetOrderAsync);
         api.MapGet("/", GetOrdersByUserAsync);
         api.MapPost("/draft", CreateOrderDraftAsync);
@@ -17,7 +18,7 @@ public static class OrdersApi
         return api;
     }
 
-    public static async Task<Results<Ok, BadRequest<string>, ProblemHttpResult>> CancelOrderAsync(
+    public static async Task<Results<Ok, BadRequest<string>, NotFound, ProblemHttpResult>> CancelOrderAsync(
         [FromHeader(Name = "x-requestid")] Guid requestId,
         CancelOrderCommand command,
         [AsParameters] OrderServices services)
@@ -25,6 +26,16 @@ public static class OrdersApi
         if (requestId == Guid.Empty)
         {
             return TypedResults.BadRequest("Empty GUID is not valid for request ID");
+        }
+
+        // Only the Order owner may cancel. This runs before the command is dispatched so a denied
+        // cancel never reaches the idempotency table, where a replay would be answered with 200.
+        // A missing Order and another Buyer's Order are deliberately indistinguishable.
+        var callerIdentity = services.IdentityService.GetUserIdentity();
+        if (!await services.Queries.IsOrderOwnerAsync(command.OrderNumber, callerIdentity))
+        {
+            OrderingApiTrace.LogCancelOrderDenied(services.Logger, callerIdentity, command.OrderNumber);
+            return TypedResults.NotFound();
         }
 
         var requestCancelOrder = new IdentifiedCommand<CancelOrderCommand, bool>(command, requestId);
@@ -77,13 +88,29 @@ public static class OrdersApi
 
     public static async Task<Results<Ok<Order>, NotFound>> GetOrderAsync(int orderId, [AsParameters] OrderServices services)
     {
+        // Only the Order owner may view an Order. A missing Order, another Buyer's Order and an
+        // Order with no Buyer are deliberately indistinguishable: all are answered with 404.
+        var callerIdentity = services.IdentityService.GetUserIdentity();
+        if (string.IsNullOrEmpty(callerIdentity))
+        {
+            OrderingApiTrace.LogGetOrderDenied(services.Logger, callerIdentity, orderId);
+            return TypedResults.NotFound();
+        }
+
         try
         {
-            var order = await services.Queries.GetOrderAsync(orderId);
+            var order = await services.Queries.GetOrderAsync(orderId, callerIdentity);
             return TypedResults.Ok(order);
+        }
+        catch (KeyNotFoundException)
+        {
+            // The owner-scoped lookup found nothing: the denial worth signalling.
+            OrderingApiTrace.LogGetOrderDenied(services.Logger, callerIdentity, orderId);
+            return TypedResults.NotFound();
         }
         catch
         {
+            // Any other failure keeps its pre-existing 404, but is not a denial and is not logged as one.
             return TypedResults.NotFound();
         }
     }

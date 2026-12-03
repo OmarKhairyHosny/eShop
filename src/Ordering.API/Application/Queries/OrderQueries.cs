@@ -3,12 +3,19 @@
 public class OrderQueries(OrderingContext context)
     : IOrderQueries
 {
-    public async Task<Order> GetOrderAsync(int id)
+    public async Task<Order> GetOrderAsync(int id, string callerIdentity)
     {
+        // A missing identity must never reach the predicate: compared with null it would
+        // match an Order that has no Buyer.
+        if (string.IsNullOrEmpty(callerIdentity))
+        {
+            throw new KeyNotFoundException();
+        }
+
         var order = await context.Orders
             .Include(o => o.OrderItems)
-            .FirstOrDefaultAsync(o => o.Id == id);
-      
+            .FirstOrDefaultAsync(o => o.Id == id && o.Buyer.IdentityGuid == callerIdentity);
+
         if (order is null)
             throw new KeyNotFoundException();
 
@@ -46,6 +53,16 @@ public class OrderQueries(OrderingContext context)
                 Total =(double) o.OrderItems.Sum(oi => oi.UnitPrice* oi.Units)
             })
             .ToListAsync();
-    } 
-    
+    }
+
+    public async Task<bool> IsOrderOwnerAsync(int orderId, string callerIdentity)
+    {
+        if (string.IsNullOrEmpty(callerIdentity))
+        {
+            return false;
+        }
+
+        return await context.Orders
+            .AnyAsync(o => o.Id == orderId && o.Buyer.IdentityGuid == callerIdentity);
+    }
 }
