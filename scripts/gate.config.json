@@ -1,0 +1,28 @@
+{
+  "base": "origin/main",
+  "defaultTestProjects": [
+    "tests/Ordering.UnitTests/Ordering.UnitTests.csproj",
+    "tests/Basket.UnitTests/Basket.UnitTests.csproj"
+  ],
+  "testPaths": [
+    "tests/**"
+  ],
+  "protectedPaths": [
+    ".github/**",
+    ".claude/**",
+    "scripts/gate*",
+    "scripts/hooks/**",
+    "scripts/install-hooks.ps1",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "docs/agents/**",
+    "docs/frozen-contracts.md",
+    "**/Directory.Build.props",
+    "**/Directory.Build.targets",
+    "global.json",
+    "nuget.config"
+  ],
+  "frozenContractsFile": "docs/frozen-contracts.md",
+  "exceptionsFile": "scripts/gate-exceptions.json",
+  "maxExceptionDays": 90
+}

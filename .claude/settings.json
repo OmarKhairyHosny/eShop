@@ -65,6 +65,7 @@
       "Edit(/scripts/gate.config.json)",
       "Edit(/scripts/gate-exceptions.json)",
       "Edit(/scripts/hooks/**)",
+      "Edit(/scripts/install-hooks.ps1)",
       "Edit(/AGENTS.md)",
       "Edit(/CLAUDE.md)",
       "Edit(/docs/agents/**)",

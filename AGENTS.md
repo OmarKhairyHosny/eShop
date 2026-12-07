@@ -13,7 +13,7 @@ and hand back a branch and a pull request; a human reviews and merges.
 | R1 | Never push, never commit to `main`, never merge. | Claude settings deny rules, `.claude/hooks/git-guardrails.mjs`, pre-push hook |
 | R2 | Never weaken a test: no deleted tests or asserts, no `Skip` or `[Ignore]`. | gate check `weakened-tests` |
 | R3 | Change only the folders the ticket allows. | gate check `allowed-paths` |
-| R4 | Protected files are human-only: `.github/`, `.claude/`, `scripts/gate*`, `scripts/hooks/`, `AGENTS.md`, `CLAUDE.md`, `docs/agents/`, `docs/frozen-contracts.md` and build config (`Directory.Build.props`, `Directory.Build.targets`, `global.json`, `nuget.config`). | gate check `protected-files`, Claude settings ask rules |
+| R4 | Protected files are human-only: `.github/`, `.claude/`, `scripts/gate*`, `scripts/hooks/`, `scripts/install-hooks.ps1`, `AGENTS.md`, `CLAUDE.md`, `docs/agents/`, `docs/frozen-contracts.md` and build config (`Directory.Build.props`, `Directory.Build.targets`, `global.json`, `nuget.config`). | gate check `protected-files`, Claude settings ask rules |
 | R5 | Frozen contracts (`docs/frozen-contracts.md`) change only with an accepted change request. | gate check `frozen-contracts` |
 | R6 | No secrets: never read `.env` or key files, never put a token in code, logs or commits. | Claude settings deny rules, gate check `secrets` |
 | R7 | Done means `scripts/gate.ps1` exits 0 and its output is shown. | the gate itself, the PR template |
