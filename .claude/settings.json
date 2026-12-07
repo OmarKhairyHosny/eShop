@@ -32,8 +32,8 @@
       "PowerShell(pwsh -NoProfile -File scripts/gate.ps1 *)",
       "PowerShell(./scripts/gate.ps1)",
       "PowerShell(./scripts/gate.ps1 *)",
-      "PowerShell(.scriptsgate.ps1)",
-      "PowerShell(.scriptsgate.ps1 *)"
+      "PowerShell(.\\scripts\\gate.ps1)",
+      "PowerShell(.\\scripts\\gate.ps1 *)"
     ],
     "deny": [
       "Bash(git push)",
