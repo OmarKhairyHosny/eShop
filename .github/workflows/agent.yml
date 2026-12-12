@@ -127,6 +127,16 @@ jobs:
       contents: read
     outputs:
       change_id: ${{ steps.upload.outputs.artifact-id }}
+    env:
+      DOTNET_NOLOGO: "1"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      # Build helpers end with each command. None stays alive in the background.
+      MSBUILDDISABLENODEREUSE: "1"
+      DOTNET_CLI_USE_MSBUILD_SERVER: "0"
+      # The agent's sandbox hides a few git files. Without this line every build inside it
+      # fails with "Error reading git repository information". It only skips stamping the
+      # commit id into the built files.
+      EnableSourceControlManagerQueries: "false"
     steps:
       # The exact commit the label was added on. No GitHub key is left on disk.
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -140,9 +150,34 @@ jobs:
       - name: Install Claude Code
         run: npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
 
+      # Claude Code runs the agent's commands in a sandbox (see "Set up the agent's sandbox").
+      # On Linux the sandbox needs these two programs. The first real run failed without socat.
+      - name: Install the sandbox programs
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends bubblewrap socat
+          bwrap --version
+          socat -V | head -n 1
+
+      # The agent's commands get no internet. So the packages are downloaded and the gate's
+      # test projects are built once here, before the agent starts. This step holds no secret
+      # and builds the checked-out commit, nothing the agent wrote.
+      - name: Download packages and build once
+        run: |
+          mapfile -t projects < <(jq -r '.defaultTestProjects[]?' scripts/gate.config.json)
+          if [ "${#projects[@]}" -eq 0 ]; then
+            echo "::error::scripts/gate.config.json lists no defaultTestProjects."
+            exit 1
+          fi
+          for project in "${projects[@]}"; do
+            dotnet build "$project"
+          done
+          # No build helper may stay alive outside the agent's sandbox.
+          dotnet build-server shutdown
+
       # Best effort: the agent's commands must not become administrator on this machine.
-      # Ubuntu blocks unprivileged user namespaces, which Claude Code's subprocess isolation
-      # may need, so that block is lifted first. Then Docker is stopped and sudo is removed.
+      # Ubuntu blocks unprivileged user namespaces, which the sandbox needs, so that block
+      # is lifted first. Then Docker is stopped and sudo is removed.
       - name: Lock down the machine
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
@@ -153,6 +188,29 @@ jobs:
           else
             echo "sudo is off for the rest of this job."
           fi
+
+      # CLAUDE_CODE_SUBPROCESS_ENV_SCRUB (below) makes the sandbox compulsory: every command
+      # the agent runs can write only inside the checkout and the temp folder, and has no
+      # internet. These settings are for this machine's user, not for the repository:
+      #   failIfUnavailable         stop with a clear error when the sandbox cannot start
+      #   allowUnsandboxedCommands  false: a refused command is never retried outside it
+      #   allowWrite /tmp           .NET build helpers talk through files they create in /tmp
+      #   allowAllUnixSockets       ... and those files are local sockets (no network involved)
+      - name: Set up the agent's sandbox
+        run: |
+          mkdir -p "$HOME/.claude"
+          cat > "$HOME/.claude/settings.json" <<'JSON'
+          {
+            "sandbox": {
+              "enabled": true,
+              "failIfUnavailable": true,
+              "allowUnsandboxedCommands": false,
+              "filesystem": { "allowWrite": ["/tmp"] },
+              "network": { "allowAllUnixSockets": true }
+            }
+          }
+          JSON
+          python3 -c 'import json, os; json.load(open(os.path.expanduser("~/.claude/settings.json"))); print("sandbox settings written")'
 
       - name: Agent works on the ticket
         env:
@@ -169,6 +227,11 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -c "$BRANCH"
+          # Inside the sandbox a few protected files show up as empty placeholders. Git on this
+          # machine ignores them (this list is local and is never committed).
+          printf '%s\n' .profile .bashrc .bash_profile .zshrc .zprofile .zshenv .ripgreprc \
+            .gitconfig .gitmodules .mcp.json .claude/agents .claude/commands .claude/skills \
+            >> .git/info/exclude
           # The ticket text cannot close its own <ticket> block.
           ISSUE_TITLE="${ISSUE_TITLE//<\/ticket>/}"
           ISSUE_BODY="${ISSUE_BODY//<\/ticket>/}"
@@ -183,19 +246,26 @@ jobs:
           - Follow AGENTS.md.
           - Change files only inside these folders: $ALLOWED_PATHS
           - Write a failing test first, then make it pass. Never weaken, skip or delete an existing test.
-          - Run the ticket's verify command and the fast tests listed in AGENTS.md.
-          - Before you finish, run this and fix what it reports:
+          - Run the ticket's verify command and the fast tests listed in AGENTS.md. Do not run the full build: this machine has no internet, and only the packages for the fast tests are downloaded. Do not add or update packages.
+          - You can run only these commands: dotnet build, dotnet test, git add, git commit, git status, git diff, git log, and the gate command below. Run each one alone from the repository root: no cd, no &&, no pipes, no variables in front.
+          - Commit your work on the current branch before you run the gate, because the gate checks commits: add each file by its path (never git add -A or git add .), then git commit -m with a clear one-line message.
+          - Then run the gate. If it reports something, fix it, commit again and run it again until it passes:
             pwsh -NoProfile -File scripts/gate.ps1 -Base $GITHUB_SHA -Actor agent -AllowedPaths $ALLOWED_PATHS
-          - When it passes, commit your work on the current branch with a clear message.
           - Never push. You cannot open a pull request. A later job does that.
           - If the ticket is unclear or you are blocked, stop without a commit and say why."
           # The prompt goes FIRST: --allowedTools takes every word after it as a tool name.
-          # dontAsk: anything not allowed here or in .claude/settings.json is refused, never asked.
-          claude -p "$PROMPT" --model "$AGENT_MODEL" --permission-mode dontAsk --max-turns "$AGENT_MAX_TURNS" \
+          # No --permission-mode: the env scrub forces the default mode. In a -p run that means
+          # anything not allowed here is refused, never asked. The repository's deny and ask
+          # rules and its guardrail hook still apply. Its allow list does not: Claude Code
+          # ignores it in a checkout nobody trusted by hand, and says so in the log.
+          claude -p "$PROMPT" --model "$AGENT_MODEL" --max-turns "$AGENT_MAX_TURNS" \
             --allowedTools "Read" "Edit" "Write" \
               "Bash(dotnet build *)" "Bash(dotnet test *)" \
               "Bash(git add *)" "Bash(git commit *)" "Bash(git status *)" "Bash(git diff *)" "Bash(git log *)" \
               "Bash(pwsh -NoProfile -File scripts/gate.ps1 *)"
+          echo "--- what the agent left behind ---"
+          git status --short
+          git log --oneline "$GITHUB_SHA..HEAD"
 
       # The agent's commits leave this job as one file (a git bundle). Nothing else is taken
       # from this machine. A bundle keeps the commits exactly, byte for byte.
