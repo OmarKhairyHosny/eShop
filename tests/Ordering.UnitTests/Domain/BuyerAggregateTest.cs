@@ -76,6 +76,18 @@ public class BuyerAggregateTest
 
     [TestMethod]
     [DataRow(null)]
+    [DataRow("   ")]
+    public void create_payment_method_blank_reference_fail(string paymentToken)
+    {
+        //Arrange
+        var alias = "fakeAlias";
+
+        //Act - Assert
+        Assert.ThrowsExactly<OrderingDomainException>(() => new PaymentMethod(alias, paymentToken));
+    }
+
+    [TestMethod]
+    [DataRow(null)]
     [DataRow("")]
     [DataRow("   ")]
     public void create_payment_method_empty_alias_fail(string alias)
