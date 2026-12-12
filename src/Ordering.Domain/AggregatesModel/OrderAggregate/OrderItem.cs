@@ -22,6 +22,11 @@ public class OrderItem
 
     public OrderItem(int productId, string productName, decimal unitPrice, decimal discount, string pictureUrl, int units = 1)
     {
+        if (string.IsNullOrWhiteSpace(productName))
+        {
+            throw new OrderingDomainException("Product name is required");
+        }
+
         if (units <= 0)
         {
             throw new OrderingDomainException("Invalid number of units");

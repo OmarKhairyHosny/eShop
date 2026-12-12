@@ -112,6 +112,24 @@ public class OrderAggregateTest
     }
 
     [TestMethod]
+    [DataRow(null)]
+    [DataRow("")]
+    [DataRow("   ")]
+    public void Invalid_empty_product_name_on_create(string productName)
+    {
+        //Arrange
+        var productId = 1;
+        var unitPrice = 10m;
+        var discount = 0m;
+        var pictureUrl = "FakeUrl";
+        var units = 1;
+
+        //Act - Assert
+        var exception = Assert.ThrowsExactly<OrderingDomainException>(() => new OrderItem(productId, productName, unitPrice, discount, pictureUrl, units));
+        Assert.AreEqual("Product name is required", exception.Message);
+    }
+
+    [TestMethod]
     public void Invalid_units_setting()
     {
         //Arrange    
