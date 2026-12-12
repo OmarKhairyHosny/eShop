@@ -53,6 +53,11 @@ public class OrderItem
             throw new OrderingDomainException("Discount is not valid");
         }
 
+        if ((UnitPrice * Units) < discount)
+        {
+            throw new OrderingDomainException("The total of order item is lower than applied discount");
+        }
+
         Discount = discount;
     }
 

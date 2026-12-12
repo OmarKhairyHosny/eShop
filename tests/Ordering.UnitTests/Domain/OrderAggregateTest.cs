@@ -76,6 +76,26 @@ public class OrderAggregateTest
     }
 
     [TestMethod]
+    public void Invalid_discount_setting_above_line_total()
+    {
+        //Arrange
+        var productId = 1;
+        var productName = "FakeProductName";
+        var unitPrice = 10m;
+        var discount = 0m;
+        var pictureUrl = "FakeUrl";
+        var units = 1;
+
+        //Act
+        var fakeOrderItem = new OrderItem(productId, productName, unitPrice, discount, pictureUrl, units);
+
+        //Assert
+        var exception = Assert.ThrowsExactly<OrderingDomainException>(() => fakeOrderItem.SetNewDiscount(50m));
+        Assert.AreEqual("The total of order item is lower than applied discount", exception.Message);
+        Assert.AreEqual(0m, fakeOrderItem.Discount);
+    }
+
+    [TestMethod]
     public void Invalid_negative_discount_on_create()
     {
         //Arrange
@@ -119,6 +139,20 @@ public class OrderAggregateTest
             .Build();
 
         Assert.AreEqual(20.0m, order.GetTotal());
+    }
+
+    [TestMethod]
+    public void add_same_item_with_higher_discount_checks_new_line_total()
+    {
+        var address = new AddressBuilder().Build();
+        var order = new OrderBuilder(address)
+            .AddOne(1, "cup", 10.0m, 0, string.Empty)
+            .AddOne(1, "cup", 10.0m, 30.0m, string.Empty, 5)
+            .Build();
+
+        var orderItem = order.OrderItems.Single();
+        Assert.AreEqual(6, orderItem.Units);
+        Assert.AreEqual(30.0m, orderItem.Discount);
     }
 
     [TestMethod]

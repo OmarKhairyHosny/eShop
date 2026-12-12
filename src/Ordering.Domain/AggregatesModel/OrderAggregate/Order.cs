@@ -73,12 +73,13 @@ public class Order
         if (existingOrderForProduct != null)
         {
             //if previous line exist modify it with higher discount  and units..
+            //units go first, so the discount is checked against the new line total
+            existingOrderForProduct.AddUnits(units);
+
             if (discount > existingOrderForProduct.Discount)
             {
                 existingOrderForProduct.SetNewDiscount(discount);
             }
-
-            existingOrderForProduct.AddUnits(units);
         }
         else
         {
