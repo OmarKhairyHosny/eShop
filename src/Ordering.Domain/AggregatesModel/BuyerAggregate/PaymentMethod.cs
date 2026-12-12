@@ -13,7 +13,7 @@ public class PaymentMethod : Entity
 
     public PaymentMethod(string alias, string paymentToken)
     {
-        _alias = alias;
+        _alias = !string.IsNullOrWhiteSpace(alias) ? alias : throw new OrderingDomainException(nameof(alias));
         _paymentToken = !string.IsNullOrWhiteSpace(paymentToken) ? paymentToken : throw new OrderingDomainException(nameof(paymentToken));
     }
 
