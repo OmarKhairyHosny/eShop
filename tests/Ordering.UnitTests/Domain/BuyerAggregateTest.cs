@@ -75,6 +75,19 @@ public class BuyerAggregateTest
     }
 
     [TestMethod]
+    [DataRow(null)]
+    [DataRow("")]
+    [DataRow("   ")]
+    public void create_payment_method_empty_alias_fail(string alias)
+    {
+        //Arrange
+        var paymentToken = "pm_test_123";
+
+        //Act - Assert
+        Assert.ThrowsExactly<OrderingDomainException>(() => new PaymentMethod(alias, paymentToken));
+    }
+
+    [TestMethod]
     public void payment_method_isEqualTo()
     {
         //Arrange    
