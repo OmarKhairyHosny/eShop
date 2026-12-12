@@ -63,7 +63,7 @@ public class OrderItem
 
     public void AddUnits(int units)
     {
-        if (units < 0)
+        if (units <= 0)
         {
             throw new OrderingDomainException("Invalid units");
         }
