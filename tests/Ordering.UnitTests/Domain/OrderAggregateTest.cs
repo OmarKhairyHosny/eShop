@@ -130,6 +130,26 @@ public class OrderAggregateTest
     }
 
     [TestMethod]
+    public void Invalid_zero_units_setting()
+    {
+        //Arrange    
+        var productId = 1;
+        var productName = "FakeProductName";
+        var unitPrice = 12;
+        var discount = 15;
+        var pictureUrl = "FakeUrl";
+        var units = 5;
+
+        //Act 
+        var fakeOrderItem = new OrderItem(productId, productName, unitPrice, discount, pictureUrl, units);
+
+        //Assert
+        var exception = Assert.ThrowsExactly<OrderingDomainException>(() => fakeOrderItem.AddUnits(0));
+        Assert.AreEqual("Invalid units", exception.Message);
+        Assert.AreEqual(units, fakeOrderItem.Units);
+    }
+
+    [TestMethod]
     public void when_add_two_times_on_the_same_item_then_the_total_of_order_should_be_the_sum_of_the_two_items()
     {
         var address = new AddressBuilder().Build();
