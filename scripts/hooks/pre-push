@@ -1,0 +1,16 @@
+#!/bin/sh
+# Git pre-push hook. Turned on per clone by scripts/install-hooks.ps1.
+# Git passes <remote name> <remote url> as arguments and one line per pushed ref on stdin.
+# All logic lives in pre-push.ps1, which runs under PowerShell 7 (pwsh) or Windows PowerShell.
+hook_dir=$(dirname "$0")
+if command -v pwsh >/dev/null 2>&1; then
+  ps=pwsh
+elif command -v powershell >/dev/null 2>&1; then
+  ps=powershell
+elif command -v powershell.exe >/dev/null 2>&1; then
+  ps=powershell.exe
+else
+  echo "pre-push: PowerShell not found; push blocked. Install PowerShell 7 (pwsh)." >&2
+  exit 1
+fi
+exec "$ps" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$hook_dir/pre-push.ps1" "$@"
