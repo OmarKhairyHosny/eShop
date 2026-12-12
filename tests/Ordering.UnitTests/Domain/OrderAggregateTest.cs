@@ -76,6 +76,22 @@ public class OrderAggregateTest
     }
 
     [TestMethod]
+    public void Invalid_negative_discount_on_create()
+    {
+        //Arrange
+        var productId = 1;
+        var productName = "FakeProductName";
+        var unitPrice = 12;
+        var discount = -5;
+        var pictureUrl = "FakeUrl";
+        var units = 1;
+
+        //Act - Assert
+        var exception = Assert.ThrowsExactly<OrderingDomainException>(() => new OrderItem(productId, productName, unitPrice, discount, pictureUrl, units));
+        Assert.AreEqual("Discount is not valid", exception.Message);
+    }
+
+    [TestMethod]
     public void Invalid_units_setting()
     {
         //Arrange    
