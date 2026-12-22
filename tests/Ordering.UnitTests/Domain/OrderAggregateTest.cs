@@ -130,6 +130,41 @@ public class OrderAggregateTest
     }
 
     [TestMethod]
+    public void Invalid_negative_unit_price_on_create()
+    {
+        //Arrange
+        var productId = 1;
+        var productName = "cup";
+        var unitPrice = -5m;
+        var discount = 0m;
+        var pictureUrl = "";
+        var units = 1;
+
+        //Act - Assert
+        var exception = Assert.ThrowsExactly<OrderingDomainException>(() => new OrderItem(productId, productName, unitPrice, discount, pictureUrl, units));
+        Assert.AreEqual("Unit price is not valid", exception.Message);
+    }
+
+    [TestMethod]
+    public void Create_order_item_with_zero_unit_price_and_zero_discount_success()
+    {
+        //Arrange
+        var productId = 1;
+        var productName = "cup";
+        var unitPrice = 0m;
+        var discount = 0m;
+        var pictureUrl = "";
+        var units = 1;
+
+        //Act
+        var fakeOrderItem = new OrderItem(productId, productName, unitPrice, discount, pictureUrl, units);
+
+        //Assert
+        Assert.AreEqual(0m, fakeOrderItem.UnitPrice);
+        Assert.AreEqual(0m, fakeOrderItem.Discount);
+    }
+
+    [TestMethod]
     public void Invalid_units_setting()
     {
         //Arrange    
